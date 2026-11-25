@@ -240,8 +240,9 @@ with st.sidebar:
         st.markdown("---")
         st.markdown("#### 🔑 Active Customer Context")
         preset_accounts = {
+            "12348 — Platinum Tier (15,000 pts - Refilled)": 12348,
+            "15480 — Platinum Tier (11,993 pts)": 15480,
             "12349 — Gold Tier (3,444 pts)": 12349,
-            "12348 — Platinum Tier (11,795 pts)": 12348,
             "12346 — Platinum Tier (348 pts - Low Balance)": 12346,
         }
         cust_pick = st.selectbox("Switch Account:", list(preset_accounts.keys()))
@@ -345,153 +346,86 @@ if main_portal == "👤 Customer Dashboard":
 
         st.markdown("---")
 
-        # Recommended Rewards Section (Photo shows 3 cards: ₹100 Coupon, Free Shipping, Product Gift with Redeem buttons)
+        # Recommended Rewards Section (Dynamically powered by real catalog & tier)
         st.markdown("### Recommended Rewards")
         st.caption("Personalized offers tailored to your loyalty tier and balance with real-time stock assurance.")
 
-        rcol1, rcol2, rcol3 = st.columns(3)
+        db = get_db()
+        active_rewards = db.query(RewardCatalogue).filter_by(status="active").all()
+        db.close()
 
-        # Card 1: Coupon
-        with rcol1:
-            st.markdown(
-                """
-                <div class="reward-box">
-                    <div>
-                        <span class="reward-tag">🏷️ Voucher</span>
-                        <div class="reward-title">₹100 Coupon</div>
-                        <div class="reward-pts">500 points</div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if st.button("Redeem ₹100 Coupon", key="home_redeem_1", use_container_width=True, type="primary"):
-                st.session_state["target_reward_name"] = "Everyday Essentials"
-                st.session_state["target_reward_id"] = "SYN-REWARD-001"
-                st.session_state["target_reward_cost"] = 500
-                st.info("Initiating secure redemption workflow for ₹100 Coupon...")
-                db = get_db()
-                try:
-                    from types import SimpleNamespace
-                    app_key = f"claim-home-{current_customer.customer_id}-001-{uuid4().hex[:6]}"
-                    app_req = SimpleNamespace(
-                        customer_id=int(current_customer.customer_id),
-                        reward_id="SYN-REWARD-001",
-                        campaign_id="CAMP-001",
-                        purchase_value=Decimal("500"),
-                        evaluation_date=date(2011, 12, 10),
-                        approved=True,
-                        idempotency_key=app_key,
-                    )
-                    approval_obj = approve_reward(db, app_req)
-                    
-                    red_key = f"red-home-{current_customer.customer_id}-001-{uuid4().hex[:6]}"
-                    red_req = SimpleNamespace(
-                        approval_id=approval_obj.approval_id,
-                        customer_id=int(current_customer.customer_id),
-                        reward_id="SYN-REWARD-001",
-                        campaign_id="CAMP-001",
-                        idempotency_key=red_key,
-                    )
-                    red_res = redeem_reward(db, red_req)
-                    st.success(f"🎉 Redeemed ₹100 Coupon! Points debited: {red_res.points_debited}. Ledger ID: `{red_res.redemption_id}`")
-                    st.balloons()
-                except Exception as exc:
-                    st.error(f"Redemption error: {exc}")
-                finally:
-                    db.close()
+        # Filter rewards unlocked for current customer's tier
+        unlocked_rewards = []
+        for r in active_rewards:
+            tiers = [t.strip() for t in r.eligible_tiers.split(",")] if r.eligible_tiers else []
+            if current_customer.loyalty_tier in tiers:
+                unlocked_rewards.append(r)
 
-        # Card 2: Free Shipping
-        with rcol2:
-            st.markdown(
-                """
-                <div class="reward-box">
-                    <div>
-                        <span class="reward-tag">🚚 Perk</span>
-                        <div class="reward-title">Free Shipping</div>
-                        <div class="reward-pts">800 points</div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if st.button("Redeem Free Shipping", key="home_redeem_2", use_container_width=True, type="primary"):
-                db = get_db()
-                try:
-                    from types import SimpleNamespace
-                    app_key = f"claim-home-{current_customer.customer_id}-002-{uuid4().hex[:6]}"
-                    app_req = SimpleNamespace(
-                        customer_id=int(current_customer.customer_id),
-                        reward_id="SYN-REWARD-002",
-                        campaign_id="CAMP-002",
-                        purchase_value=Decimal("800"),
-                        evaluation_date=date(2011, 12, 10),
-                        approved=True,
-                        idempotency_key=app_key,
-                    )
-                    approval_obj = approve_reward(db, app_req)
-                    
-                    red_key = f"red-home-{current_customer.customer_id}-002-{uuid4().hex[:6]}"
-                    red_req = SimpleNamespace(
-                        approval_id=approval_obj.approval_id,
-                        customer_id=int(current_customer.customer_id),
-                        reward_id="SYN-REWARD-002",
-                        campaign_id="CAMP-002",
-                        idempotency_key=red_key,
-                    )
-                    red_res = redeem_reward(db, red_req)
-                    st.success(f"🎉 Redeemed Free Shipping! Points debited: {red_res.points_debited}. Ledger ID: `{red_res.redemption_id}`")
-                    st.balloons()
-                except Exception as exc:
-                    st.error(f"Redemption error: {exc}")
-                finally:
-                    db.close()
+        # Show top 3 unlocked rewards (prioritizing ones customer can afford)
+        unlocked_rewards.sort(key=lambda r: (r.points_required > current_customer.points_balance, r.points_required))
+        top_cards = unlocked_rewards[:3]
 
-        # Card 3: Product Gift
-        with rcol3:
-            st.markdown(
-                """
-                <div class="reward-box">
-                    <div>
-                        <span class="reward-tag">🎁 Item</span>
-                        <div class="reward-title">Product Gift</div>
-                        <div class="reward-pts">1,200 points</div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if st.button("Redeem Product Gift", key="home_redeem_3", use_container_width=True, type="primary"):
-                db = get_db()
-                try:
-                    from types import SimpleNamespace
-                    app_key = f"claim-home-{current_customer.customer_id}-004-{uuid4().hex[:6]}"
-                    app_req = SimpleNamespace(
-                        customer_id=int(current_customer.customer_id),
-                        reward_id="SYN-REWARD-004",
-                        campaign_id="CAMP-002",
-                        purchase_value=Decimal("1200"),
-                        evaluation_date=date(2011, 12, 10),
-                        approved=True,
-                        idempotency_key=app_key,
+        if top_cards:
+            cols = st.columns(len(top_cards))
+            type_icons = {"voucher": "🏷️ Voucher", "perk": "🚚 Perk", "product": "🎁 Product", "item": "🎁 Item"}
+
+            for idx, r in enumerate(top_cards):
+                with cols[idx]:
+                    tag_label = type_icons.get(r.reward_type.lower(), "🎁 Reward")
+                    can_afford = current_customer.points_balance >= r.points_required
+                    st.markdown(
+                        f"""
+                        <div class="reward-box">
+                            <div>
+                                <span class="reward-tag">{tag_label}</span>
+                                <div class="reward-title">{r.reward_name}</div>
+                                <div class="reward-pts">{r.points_required:,} points (${float(r.reward_value):,.2f})</div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
                     )
-                    approval_obj = approve_reward(db, app_req)
-                    
-                    red_key = f"red-home-{current_customer.customer_id}-004-{uuid4().hex[:6]}"
-                    red_req = SimpleNamespace(
-                        approval_id=approval_obj.approval_id,
-                        customer_id=int(current_customer.customer_id),
-                        reward_id="SYN-REWARD-004",
-                        campaign_id="CAMP-002",
-                        idempotency_key=red_key,
-                    )
-                    red_res = redeem_reward(db, red_req)
-                    st.success(f"🎉 Redeemed Product Gift! Points debited: {red_res.points_debited}. Ledger ID: `{red_res.redemption_id}`")
-                    st.balloons()
-                except Exception as exc:
-                    st.error(f"Redemption error: {exc}")
-                finally:
-                    db.close()
+
+                    btn_label = f"Redeem {r.reward_name}"
+                    if st.button(btn_label, key=f"home_dyn_redeem_{r.reward_id}", use_container_width=True, type="primary"):
+                        if not can_afford:
+                            st.warning(f"Insufficient points! You need {r.points_required:,} pts (Current: {current_customer.points_balance:,} pts).")
+                        else:
+                            st.info(f"Initiating secure redemption for {r.reward_name}...")
+                            db = get_db()
+                            try:
+                                from types import SimpleNamespace
+                                app_key = f"claim-home-{current_customer.customer_id}-{r.reward_id}-{uuid4().hex[:6]}"
+                                app_req = SimpleNamespace(
+                                    customer_id=int(current_customer.customer_id),
+                                    reward_id=r.reward_id,
+                                    campaign_id=r.campaign_id,
+                                    purchase_value=Decimal("1000"),
+                                    evaluation_date=date(2011, 12, 10),
+                                    approved=True,
+                                    idempotency_key=app_key,
+                                    evaluation_mode="standard",
+                                )
+                                approval_obj = approve_reward(db, app_req)
+
+                                red_key = f"red-home-{current_customer.customer_id}-{r.reward_id}-{uuid4().hex[:6]}"
+                                red_req = SimpleNamespace(
+                                    approval_id=approval_obj.approval_id,
+                                    customer_id=int(current_customer.customer_id),
+                                    reward_id=r.reward_id,
+                                    campaign_id=r.campaign_id,
+                                    idempotency_key=red_key,
+                                )
+                                red_res = redeem_reward(db, red_req)
+                                st.success(f"🎉 Redeemed {r.reward_name}! Points debited: {red_res.points_debited:,}. Ledger ID: `{red_res.redemption_id}`")
+                                st.balloons()
+                                st.rerun()
+                            except Exception as exc:
+                                st.error(f"Redemption error: {exc}")
+                            finally:
+                                db.close()
+        else:
+            st.info("No active rewards found for your current tier.")
 
         st.markdown("---")
 
@@ -830,6 +764,28 @@ if main_portal == "👤 Customer Dashboard":
         p3.metric("Points Balance", f"{current_customer.points_balance:,}")
         p4.metric("Account Status", current_customer.profile_status.upper())
 
+        with st.expander("⚡ Quick Edit: Change Customer Points or Tier (Updates Database)"):
+            st.markdown("<p style='color: #94A3B8; font-size: 0.85rem;'>Testing ke liye aap yahan se direct points ya tier badal kar test kar sakte hain.</p>", unsafe_allow_html=True)
+            qe_col1, qe_col2, qe_col3 = st.columns(3)
+            with qe_col1:
+                t_list = ["Bronze", "Silver", "Gold", "Platinum"]
+                cur_t_idx = t_list.index(current_customer.loyalty_tier) if current_customer.loyalty_tier in t_list else 0
+                selected_new_tier = st.selectbox("Update Tier:", t_list, index=cur_t_idx, key="prof_edit_tier")
+            with qe_col2:
+                selected_new_pts = st.number_input("Update Points:", min_value=0, max_value=1000000, value=int(current_customer.points_balance), step=500, key="prof_edit_pts")
+            with qe_col3:
+                st.markdown("<br>", unsafe_allow_html=True)
+                if st.button("💾 Save to DB", type="primary", key="prof_save_btn"):
+                    db = get_db()
+                    cust_obj = db.query(CustomerLoyaltyProfile).filter(CustomerLoyaltyProfile.customer_id == current_customer.customer_id).first()
+                    if cust_obj:
+                        cust_obj.loyalty_tier = selected_new_tier
+                        cust_obj.points_balance = selected_new_pts
+                        db.commit()
+                        st.success(f"Customer #{current_customer.customer_id} updated! Points: {selected_new_pts:,} | Tier: {selected_new_tier}")
+                        st.rerun()
+                    db.close()
+
         st.markdown("---")
         st.markdown("### Purchasing Behavior & RFM Analytics")
         if segment_data:
@@ -1012,6 +968,45 @@ elif main_portal == "⚙️ Admin Dashboard":
             st.dataframe(pd.DataFrame(c_table), use_container_width=True)
         else:
             st.warning("No customers matched your filter.")
+
+        st.markdown("---")
+        st.markdown("### ✏️ Edit Customer Profile & Points (Direct Database Update)")
+        st.markdown("<p style='color: #94A3B8; font-size: 0.9rem;'>Select any customer ID to edit their tier, points balance, or status directly in the database.</p>", unsafe_allow_html=True)
+
+        ec1, ec2 = st.columns([1, 2])
+        with ec1:
+            edit_cust_id = st.number_input("Customer ID to Edit:", min_value=1, value=12346, step=1, key="admin_edit_cust_id")
+
+        db = get_db()
+        cust_to_edit = db.query(CustomerLoyaltyProfile).filter(CustomerLoyaltyProfile.customer_id == edit_cust_id).first()
+
+        if cust_to_edit:
+            with ec2:
+                st.info(f"**Found Customer #{int(cust_to_edit.customer_id)}** | Current Tier: `{cust_to_edit.loyalty_tier}` | Current Points: `{cust_to_edit.points_balance:,}` | Status: `{cust_to_edit.profile_status.upper()}`")
+
+            fcol1, fcol2, fcol3 = st.columns(3)
+            with fcol1:
+                tier_options = ["Bronze", "Silver", "Gold", "Platinum"]
+                current_tier_idx = tier_options.index(cust_to_edit.loyalty_tier) if cust_to_edit.loyalty_tier in tier_options else 0
+                new_tier = st.selectbox("New Loyalty Tier:", tier_options, index=current_tier_idx, key="admin_edit_tier")
+            with fcol2:
+                new_points = st.number_input("New Points Balance:", min_value=0, max_value=1000000, value=int(cust_to_edit.points_balance), step=500, key="admin_edit_points")
+            with fcol3:
+                status_options = ["active", "inactive"]
+                current_status_idx = status_options.index(cust_to_edit.profile_status.lower()) if cust_to_edit.profile_status.lower() in status_options else 0
+                new_status = st.selectbox("Account Status:", status_options, index=current_status_idx, key="admin_edit_status")
+
+            if st.button("💾 Save Customer Changes to Database", type="primary", key="btn_save_admin_cust"):
+                cust_to_edit.loyalty_tier = new_tier
+                cust_to_edit.points_balance = new_points
+                cust_to_edit.profile_status = new_status
+                db.commit()
+                st.success(f"Customer #{edit_cust_id} successfully updated! Tier: {new_tier} | Points: {new_points:,} | Status: {new_status.upper()}")
+                st.rerun()
+        else:
+            with ec2:
+                st.error(f"Customer #{edit_cust_id} not found in database.")
+        db.close()
 
     # 2.3 REWARDS
     elif nav_item == "🎁 Rewards":
